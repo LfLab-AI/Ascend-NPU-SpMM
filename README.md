@@ -711,3 +711,5 @@ N 较小的 case，例如 `N=128` 的 RNN 形状，AIC N batch 难以充分展�
 
 ---
 
+### 引用此工作请联系我们：liusong@xjtu.edu.cn
+
