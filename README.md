@@ -992,3 +992,5 @@ python3 tools/run_error_tests.py \
 | `--denominator-floor` | 0.1 | 相对误差分母下限 |
 | `--restart` | false | 备份旧 CSV 后重新开始 |
 
+
+### 引用我们的工作请联系：liusong@xjtu.edu.cn
