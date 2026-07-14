@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <chrono>
+#include <thread>
 
 #ifndef SPMM_B_PACK_N_BATCH
 #define SPMM_B_PACK_N_BATCH 64
@@ -137,6 +138,8 @@ int main(int argc, char **argv)
         deviceId = std::stoi(argv[5]);
 
     const int vec_length = 16;
+    std::cout << "Native data mode: A_data.bin/B_dense.bin are fp16; "
+              << "C_dense.bin and kernel output C are float32." << std::endl;
     // These are common across all compiled tiling variants.
     const int64_t B_PACK_N_BATCH_HOST = SPMM_B_PACK_N_BATCH;
     const int64_t B_PACK_PIPE_DEPTH_HOST = SPMM_B_PACK_PIPE_DEPTH;
@@ -178,7 +181,7 @@ int main(int argc, char **argv)
 
     __fp16 *h_B = nullptr;
 
-    // h_C_ref: C_dense.bin 参考结果，当前数据文件表现为 row-major
+    // h_C_ref: 直接读取fp32 C_dense.bin，布局为row-major
     // h_C_out: kernel 输出结果，目标布局为 column-major
     float *h_C_ref = nullptr;
     float *h_C_out = nullptr;
@@ -324,15 +327,15 @@ int main(int argc, char **argv)
         ScopedTimer timer(timing.read_b_dense);
         if (!n_padded)
         {
-            ReadFloat32ToFp16("../../data/B_dense.bin", h_B, B_count_input);
+            ReadFp16("../../data/B_dense.bin", h_B, B_count_input);
         }
         else
         {
             __fp16 *h_B_input = nullptr;
             CALL_RT(aclrtMallocHost((void **)(&h_B_input), B_size_input));
-            ReadFloat32ToFp16("../../data/B_dense.bin", h_B_input, B_count_input);
+            ReadFp16("../../data/B_dense.bin", h_B_input, B_count_input);
 
-            // Input B_dense.bin is K x N_original row-major.  The selected
+            // Input B_dense.bin is native fp16, K x N_original row-major. The selected
             // kernel is launched with N_kernel = ceil_to(N_original,
             // selected_aic_n_batch * 16), so B must be materialized as
             // K x N_kernel row-major with zero padding in the extra columns.
@@ -538,6 +541,27 @@ int main(int argc, char **argv)
         CALL_RT(aclrtSynchronizeStream(stream));
     }
 
+    // Memory-profiling aid: keep all device buffers alive after the kernels
+    // have completed, so msprof's periodic APP-HBM sampler can observe the
+    // fully initialized runtime state. This path is disabled unless the
+    // SPMM_MEMORY_HOLD_MS environment variable is explicitly set.
+    if (const char *hold_ms_env = std::getenv("SPMM_MEMORY_HOLD_MS"))
+    {
+        int hold_ms = std::atoi(hold_ms_env);
+        if (hold_ms > 0 && hold_ms <= 60000)
+        {
+            std::cout << "Memory profiling hold: keep device buffers alive for "
+                      << hold_ms << " ms." << std::endl;
+            std::this_thread::sleep_for(std::chrono::milliseconds(hold_ms));
+        }
+        else if (hold_ms != 0)
+        {
+            std::cerr << "Ignore invalid SPMM_MEMORY_HOLD_MS="
+                      << hold_ms_env << "; expected an integer in [0, 60000]."
+                      << std::endl;
+        }
+    }
+
     if (needVerify)
     {
         ScopedTimer timer(timing.d2h_c_memcpy);
@@ -561,7 +585,7 @@ int main(int argc, char **argv)
         }
         printf("\n");
 
-        printf("C_ref row-major first row, first 16 cols:\n");
+        printf("C_ref fp32 row-major first row, first 16 cols:\n");
         for (int j = 0; j < 16 && j < N; ++j)
         {
             printf("%f ", h_C_ref[j]);
@@ -601,17 +625,41 @@ int main(int argc, char **argv)
             double max_rel_err = 0.0;
             double sum_abs_err = 0.0;
 
+            // Direction-aware relative-error metrics requested for accuracy tests.
+            // Both upper/lower values are non-negative magnitudes:
+            //   upper: kernel output > host reference
+            //   lower: kernel output < host reference
+            double max_upper_relative_error = 0.0;
+            double max_lower_relative_error = 0.0;
+            double sum_relative_error = 0.0;
+
             int64_t max_abs_i = 0;
             int64_t max_abs_j = 0;
             int64_t max_rel_i = 0;
             int64_t max_rel_j = 0;
+            int64_t max_upper_i = -1;
+            int64_t max_upper_j = -1;
+            int64_t max_lower_i = -1;
+            int64_t max_lower_j = -1;
+            int64_t upper_count = 0;
+            int64_t lower_count = 0;
+            int64_t equal_count = 0;
+            int64_t non_finite_count = 0;
             int64_t mismatch_count = 0;
             int64_t total = static_cast<int64_t>(rows) * static_cast<int64_t>(cols);
 
             const char *abs_tol_env = std::getenv("SPMM_VERIFY_ABS_TOL");
             const char *rel_tol_env = std::getenv("SPMM_VERIFY_REL_TOL");
+            const char *rel_floor_env = std::getenv("SPMM_VERIFY_REL_DENOM_FLOOR");
             const double abs_tol = abs_tol_env ? std::atof(abs_tol_env) : 2.0e-1;
             const double rel_tol = rel_tol_env ? std::atof(rel_tol_env) : 2.0e-2;
+            double relative_denominator_floor =
+                rel_floor_env ? std::atof(rel_floor_env) : 1.0e-1;
+            if (!(relative_denominator_floor > 0.0) ||
+                !std::isfinite(relative_denominator_floor))
+            {
+                relative_denominator_floor = 1.0e-1;
+            }
 
             for (int32_t i = 0; i < rows; ++i)
             {
@@ -620,38 +668,95 @@ int main(int argc, char **argv)
                     float got = out_col_major[static_cast<int64_t>(j) * rows + i];
                     float ref = ref_row_major[static_cast<int64_t>(i) * cols + j];
 
-                    double abs_err = std::fabs(static_cast<double>(got) - static_cast<double>(ref));
-                    double rel_err = abs_err / std::max(1.0, std::fabs(static_cast<double>(ref)));
+                    const double got_d = static_cast<double>(got);
+                    const double ref_d = static_cast<double>(ref);
+
+                    if (!std::isfinite(got_d) || !std::isfinite(ref_d))
+                    {
+                        if (mismatch_count < max_print)
+                        {
+                            printf("[Mismatch %lld] C[%d,%d]: got=%f, ref=%f, non-finite value\n",
+                                   static_cast<long long>(mismatch_count),
+                                   i,
+                                   j,
+                                   got,
+                                   ref);
+                        }
+                        ++non_finite_count;
+                        ++mismatch_count;
+                        continue;
+                    }
+
+                    const double signed_error = got_d - ref_d;
+                    const double abs_err = std::fabs(signed_error);
+
+                    // Keep the existing mixed absolute/relative quantity for the
+                    // legacy pass/fail rule. This intentionally remains unchanged.
+                    const double rel_err_for_tolerance =
+                        abs_err / std::max(1.0, std::fabs(ref_d));
+
+                    // Accuracy-report relative error uses the conventional host
+                    // reference magnitude, stabilized only near zero.
+                    const double relative_error =
+                        abs_err /
+                        std::max(std::fabs(ref_d), relative_denominator_floor);
 
                     sum_abs_err += abs_err;
+                    sum_relative_error += relative_error;
+
+                    if (signed_error > 0.0)
+                    {
+                        ++upper_count;
+                        if (relative_error > max_upper_relative_error)
+                        {
+                            max_upper_relative_error = relative_error;
+                            max_upper_i = i;
+                            max_upper_j = j;
+                        }
+                    }
+                    else if (signed_error < 0.0)
+                    {
+                        ++lower_count;
+                        if (relative_error > max_lower_relative_error)
+                        {
+                            max_lower_relative_error = relative_error;
+                            max_lower_i = i;
+                            max_lower_j = j;
+                        }
+                    }
+                    else
+                    {
+                        ++equal_count;
+                    }
 
                     if (abs_err > max_abs_err)
                     {
                         max_abs_err = abs_err;
-                        max_rel_err_at_max_abs = rel_err;
+                        max_rel_err_at_max_abs = rel_err_for_tolerance;
                         max_abs_i = i;
                         max_abs_j = j;
                     }
 
-                    if (rel_err > max_rel_err)
+                    if (rel_err_for_tolerance > max_rel_err)
                     {
-                        max_rel_err = rel_err;
+                        max_rel_err = rel_err_for_tolerance;
                         max_rel_i = i;
                         max_rel_j = j;
                     }
 
-                    if (abs_err > abs_tol && rel_err > rel_tol)
+                    if (abs_err > abs_tol && rel_err_for_tolerance > rel_tol)
                     {
                         if (mismatch_count < max_print)
                         {
-                            printf("[Mismatch %lld] C[%d,%d]: got=%f, ref=%f, abs=%e, rel=%e\n",
+                            printf("[Mismatch %lld] C[%d,%d]: got=%f, ref=%f, abs=%e, rel_tol_metric=%e, true_rel=%e\n",
                                    static_cast<long long>(mismatch_count),
                                    i,
                                    j,
                                    got,
                                    ref,
                                    abs_err,
-                                   rel_err);
+                                   rel_err_for_tolerance,
+                                   relative_error);
                         }
 
                         ++mismatch_count;
@@ -676,6 +781,101 @@ int main(int argc, char **argv)
                    static_cast<long long>(max_rel_i),
                    static_cast<long long>(max_rel_j));
             printf("Mean abs err  : %.9e\n", sum_abs_err / static_cast<double>(total));
+
+            const double mean_relative_error =
+                non_finite_count == 0
+                    ? sum_relative_error / static_cast<double>(total)
+                    : std::numeric_limits<double>::infinity();
+
+            printf("\n===== Direction-aware Relative Error =====\n");
+            printf("Definition     : |kernel-ref| / max(|ref|, denominator_floor)\n");
+            printf("Denom floor    : %.9e\n", relative_denominator_floor);
+            if (upper_count > 0)
+            {
+                printf("Max upper rel  : %.17e at C[%lld,%lld] (kernel > ref)\n",
+                       max_upper_relative_error,
+                       static_cast<long long>(max_upper_i),
+                       static_cast<long long>(max_upper_j));
+            }
+            else
+            {
+                printf("Max upper rel  : 0.00000000000000000e+00 (no kernel > ref elements)\n");
+            }
+            if (lower_count > 0)
+            {
+                printf("Max lower rel  : %.17e at C[%lld,%lld] (kernel < ref)\n",
+                       max_lower_relative_error,
+                       static_cast<long long>(max_lower_i),
+                       static_cast<long long>(max_lower_j));
+            }
+            else
+            {
+                printf("Max lower rel  : 0.00000000000000000e+00 (no kernel < ref elements)\n");
+            }
+            printf("Mean rel err   : %.17e (mean absolute relative error)\n",
+                   mean_relative_error);
+            printf("Direction cnt  : upper=%lld lower=%lld equal=%lld non_finite=%lld\n",
+                   static_cast<long long>(upper_count),
+                   static_cast<long long>(lower_count),
+                   static_cast<long long>(equal_count),
+                   static_cast<long long>(non_finite_count));
+
+            // Stable machine-readable line for future batch scripts. Parse only
+            // lines beginning with "SPMM_VERIFY_METRICS,".
+            printf("SPMM_VERIFY_METRICS,%d,%d,%d,%.17e,%.17e,%.17e,%lld,%lld,%lld,%.17e,%lld,%lld\n",
+                   rows,
+                   cols,
+                   K,
+                   max_upper_relative_error,
+                   max_lower_relative_error,
+                   mean_relative_error,
+                   static_cast<long long>(upper_count),
+                   static_cast<long long>(lower_count),
+                   static_cast<long long>(equal_count),
+                   relative_denominator_floor,
+                   static_cast<long long>(non_finite_count),
+                   static_cast<long long>(mismatch_count));
+
+            // Optional direct CSV append. This is disabled unless the caller sets:
+            //   SPMM_VERIFY_METRICS_FILE=/path/to/results.csv
+            const char *metrics_file_path = std::getenv("SPMM_VERIFY_METRICS_FILE");
+            if (metrics_file_path != nullptr && metrics_file_path[0] != '\0')
+            {
+                FILE *metrics_file = std::fopen(metrics_file_path, "a+");
+                if (metrics_file == nullptr)
+                {
+                    std::fprintf(stderr,
+                                 "Warning: cannot open SPMM_VERIFY_METRICS_FILE=%s\n",
+                                 metrics_file_path);
+                }
+                else
+                {
+                    std::fseek(metrics_file, 0, SEEK_END);
+                    const long file_size = std::ftell(metrics_file);
+                    if (file_size == 0)
+                    {
+                        std::fprintf(
+                            metrics_file,
+                            "M,N,K,max_upper_relative_error,max_lower_relative_error,mean_relative_error,upper_count,lower_count,equal_count,relative_denominator_floor,non_finite_count,mismatch_count\n");
+                    }
+                    std::fprintf(
+                        metrics_file,
+                        "%d,%d,%d,%.17e,%.17e,%.17e,%lld,%lld,%lld,%.17e,%lld,%lld\n",
+                        rows,
+                        cols,
+                        K,
+                        max_upper_relative_error,
+                        max_lower_relative_error,
+                        mean_relative_error,
+                        static_cast<long long>(upper_count),
+                        static_cast<long long>(lower_count),
+                        static_cast<long long>(equal_count),
+                        relative_denominator_floor,
+                        static_cast<long long>(non_finite_count),
+                        static_cast<long long>(mismatch_count));
+                    std::fclose(metrics_file);
+                }
+            }
 
             float got00 = out_col_major[0];
             float got10 = rows > 1 ? out_col_major[1] : 0.0f;

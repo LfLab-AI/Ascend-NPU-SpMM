@@ -17,6 +17,7 @@ import csv
 import glob
 import os
 import sys
+from pathlib import Path
 from typing import Dict, List, Optional
 
 
@@ -139,16 +140,52 @@ def compute_average_ms(
     return avg_us / 1000.0
 
 
-def infer_actual_nnz_from_vector_csr(path: str) -> Optional[int]:
+def _read_meta_dtype(meta_path: str) -> Optional[str]:
+    try:
+        with open(meta_path, "r", encoding="utf-8") as handle:
+            for line in handle:
+                if line.strip().lower().startswith("dtype:"):
+                    return line.split(":", 1)[1].strip().lower()
+    except OSError:
+        return None
+    return None
+
+
+def infer_actual_nnz_from_vector_csr(
+    path: str,
+    meta_path: Optional[str] = None,
+) -> Optional[int]:
+    """Infer the real A nonzero-value count from vector-CSR storage.
+
+    Published datasets store A_data.bin as FP16. The metadata-based detection
+    also accepts legacy FP32 datasets so prof.py remains usable for old results.
+    """
     try:
         size = os.path.getsize(path)
     except OSError:
         return None
-    # vector_csr/A_data.bin is generated as float32 values, one value per real
-    # nonzero A element.
-    if size <= 0 or size % 4 != 0:
+    if size <= 0:
         return None
-    return size // 4
+
+    if meta_path is None:
+        meta_path = os.path.join(
+            os.path.dirname(path),
+            "A_vector_csr_meta.txt",
+        )
+    dtype = _read_meta_dtype(meta_path)
+
+    if dtype in {"float16", "fp16", "half"}:
+        element_bytes = 2
+    elif dtype in {"float32", "fp32", "float"}:
+        element_bytes = 4
+    else:
+        # Current published contract is FP16. Without metadata, prefer FP16
+        # rather than silently halving effective TFLOPS.
+        element_bytes = 2
+
+    if size % element_bytes != 0:
+        return None
+    return size // element_bytes
 
 
 def main() -> int:
@@ -169,8 +206,22 @@ def main() -> int:
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--header", action="store_true", help="Print a header before the data line")
     parser.add_argument("--precision", type=int, default=6)
-    parser.add_argument("--a-data", default="../../data/vector_csr/A_data.bin",
-                        help="vector_csr/A_data.bin path used to infer actual nnz(A)")
+    default_a_data = (
+        Path(__file__).resolve().parent.parent
+        / "data"
+        / "vector_csr"
+        / "A_data.bin"
+    )
+    parser.add_argument(
+        "--a-data",
+        default=str(default_a_data),
+        help="vector_csr/A_data.bin path used to infer actual nnz(A)",
+    )
+    parser.add_argument(
+        "--a-meta",
+        default=None,
+        help="optional A_vector_csr_meta.txt path used to identify FP16/FP32",
+    )
 
     args = parser.parse_args()
 
@@ -186,7 +237,7 @@ def main() -> int:
     dense_ops = 2.0 * float(args.M) * float(args.N) * float(args.K)
     dense_equiv_tflops = dense_ops / (avg_ms * 1.0e9)
 
-    actual_nnz = infer_actual_nnz_from_vector_csr(args.a_data)
+    actual_nnz = infer_actual_nnz_from_vector_csr(args.a_data, args.a_meta)
     if actual_nnz is None:
         actual_nnz = int(round(float(args.M) * float(args.K) * (1.0 - args.sparsity / 100.0)))
     effective_ops = 2.0 * float(actual_nnz) * float(args.N)

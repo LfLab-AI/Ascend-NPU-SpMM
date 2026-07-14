@@ -1,100 +1,169 @@
 #ifndef FILE_UTILS_H
 #define FILE_UTILS_H
 
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
-#include <cstdint>
 
 /**
- * @brief 通用二进制文件读取函数（支持任意类型）
- * @tparam T 数据类型
- * @param file_path 文件路径
- * @param data 输出数据指针
- * @param count 要读取的元素个数
+ * Current native data layout:
+ *
+ *   vector_csr/A_data.bin : IEEE-754 binary16 / fp16
+ *   vector_csr/A_cols.bin : int32
+ *   vector_csr/A_indptr.bin: int32
+ *   B_dense.bin           : IEEE-754 binary16 / fp16, row-major
+ *   C_dense.bin           : IEEE-754 float32, row-major reference
+ *
+ * A and B are read directly as __fp16. No float32 -> fp16 conversion is
+ * performed by the host. C is read directly as float32 because the kernel
+ * accumulates and writes its output in float32.
+ */
+
+inline size_t GetBinaryFileSize(const std::string &file_path)
+{
+    std::ifstream file(file_path, std::ios::binary | std::ios::ate);
+    if (!file.is_open())
+    {
+        std::cerr << "Error: 无法打开二进制文件 " << file_path << std::endl;
+        std::exit(1);
+    }
+
+    const std::streampos end_pos = file.tellg();
+    if (end_pos < 0)
+    {
+        std::cerr << "Error: 无法获取二进制文件大小 " << file_path << std::endl;
+        std::exit(1);
+    }
+
+    return static_cast<size_t>(end_pos);
+}
+
+inline size_t CheckedByteCount(size_t count, size_t element_size, const std::string &file_path)
+{
+    if (element_size != 0 &&
+        count > std::numeric_limits<size_t>::max() / element_size)
+    {
+        std::cerr << "Error: 文件元素数量溢出: " << file_path
+                  << ", count=" << count
+                  << ", element_size=" << element_size
+                  << std::endl;
+        std::exit(1);
+    }
+    return count * element_size;
+}
+
+/**
+ * @brief 精确读取原始二进制文件。
+ *
+ * 与旧实现不同，本函数要求文件大小必须与 count * sizeof(T) 完全一致。
+ * 这样旧的 float32 A/B/C 文件不会被误当成 fp16 文件静默读取。
  */
 template <typename T>
-void ReadBinFile(const std::string &file_path, T *data, size_t count)
+inline void ReadBinFile(const std::string &file_path, T *data, size_t count)
 {
+    const size_t expected_bytes = CheckedByteCount(count, sizeof(T), file_path);
+    const size_t actual_bytes = GetBinaryFileSize(file_path);
+
+    if (actual_bytes != expected_bytes)
+    {
+        std::cerr << "Error: 二进制文件大小不匹配: " << file_path << "\n"
+                  << "  实际字节数: " << actual_bytes << "\n"
+                  << "  期望字节数: " << expected_bytes << "\n"
+                  << "  元素数量:   " << count << "\n"
+                  << "  元素大小:   " << sizeof(T) << " bytes\n";
+
+        if (actual_bytes == expected_bytes * 2 && sizeof(T) == 2)
+        {
+            std::cerr << "  提示: 文件大小恰好是期望 fp16 大小的 2 倍，"
+                      << "该文件很可能仍是旧的 float32 数据。" << std::endl;
+        }
+        std::exit(1);
+    }
+
     std::ifstream file(file_path, std::ios::binary);
     if (!file.is_open())
     {
         std::cerr << "Error: 无法打开二进制文件 " << file_path << std::endl;
-        exit(1);
+        std::exit(1);
     }
 
-    file.read(reinterpret_cast<char *>(data), count * sizeof(T));
-    if (!file)
+    if (expected_bytes != 0)
     {
-        std::cerr << "Error: 读取文件 " << file_path << " 失败，读取字节数: " << file.gcount()
-                  << " 期望字节数: " << count * sizeof(T) << std::endl;
-        file.close();
-        exit(1);
+        file.read(reinterpret_cast<char *>(data),
+                  static_cast<std::streamsize>(expected_bytes));
+        if (!file || static_cast<size_t>(file.gcount()) != expected_bytes)
+        {
+            std::cerr << "Error: 读取文件 " << file_path
+                      << " 失败，读取字节数: " << file.gcount()
+                      << "，期望字节数: " << expected_bytes
+                      << std::endl;
+            std::exit(1);
+        }
     }
 
-    file.close();
-    std::cout << "✅ 成功读取二进制文件: " << file_path << " (元素数: " << count << ")" << std::endl;
+    std::cout << "✅ 成功读取二进制文件: " << file_path
+              << " (元素数: " << count
+              << ", 字节数: " << expected_bytes << ")"
+              << std::endl;
 }
 
-/**
- * @brief 读取float32格式的矩阵并转换为__fp16
- * @param file_path 二进制文件路径
- * @param data_fp16 输出：__fp16格式矩阵
- * @param count 元素个数
- */
-inline void ReadFloat32ToFp16(const std::string &file_path, __fp16 *data_fp16, size_t count)
+inline void PrintFp16Preview(const __fp16 *data, size_t count, const std::string &label)
 {
-    // 1. 读取float32数据
-    float *data_float = new float[count];
-    ReadBinFile<float>(file_path, data_float, count);
-
-    // 2. 转换为__fp16
-    for (size_t i = 0; i < count; i++)
+    std::cout << ">>> " << label << " 前16个元素（fp16）:" << std::endl;
+    for (size_t i = 0; i < 16 && i < count; ++i)
     {
-        data_fp16[i] = (__fp16)data_float[i];
-    }
-
-    // 3. 打印前16个元素验证
-    std::cout << ">>> 前16个元素（__fp16）:" << std::endl;
-    for (size_t i = 0; i < 16 && i < count; i++)
-    {
-        printf("%.4f ", (float)data_fp16[i]);
+        std::printf("%.4f ", static_cast<float>(data[i]));
         if ((i + 1) % 8 == 0)
-            printf("\n");
+        {
+            std::printf("\n");
+        }
     }
-    printf("\n");
-
-    delete[] data_float;
+    std::printf("\n");
 }
 
 /**
- * @brief 读取float32格式的矩阵
- * @param file_path 二进制文件路径
- * @param data_fp32 输出：float格式矩阵
- * @param count 元素个数
+ * @brief 原生读取 fp16 二进制矩阵，不执行任何数据类型转换。
  */
-inline void ReadFloat32(const std::string &file_path, float *data_fp32, size_t count)
+inline void ReadFp16(const std::string &file_path, __fp16 *data_fp16, size_t count)
 {
-    // 1. 读取float32数据
+    static_assert(sizeof(__fp16) == 2, "__fp16 must occupy exactly 2 bytes");
+    ReadBinFile<__fp16>(file_path, data_fp16, count);
+    PrintFp16Preview(data_fp16, count, file_path);
+}
+
+/**
+ * @brief 原生读取 float32 参考结果。
+ *
+ * A/B 文件是 fp16，但 C_dense.bin 必须是 float32，与 kernel 的 float C
+ * 输出保持一致。严格的文件大小检查会拦截旧的 fp16 C reference。
+ */
+inline void ReadFloat32(const std::string &file_path,
+                        float *data_fp32,
+                        size_t count)
+{
+    static_assert(sizeof(float) == 4, "float must occupy exactly 4 bytes");
     ReadBinFile<float>(file_path, data_fp32, count);
 
-    // 2. 打印前16个元素验证
-    std::cout << ">>> 前16个元素（float）:" << std::endl;
-    for (size_t i = 0; i < 16 && i < count; i++)
+    std::cout << ">>> C参考结果前16个元素（fp32）:" << std::endl;
+    for (size_t i = 0; i < 16 && i < count; ++i)
     {
-        printf("%.4f ", (float)data_fp32[i]);
+        std::printf("%.6f ", data_fp32[i]);
         if ((i + 1) % 8 == 0)
-            printf("\n");
+        {
+            std::printf("\n");
+        }
     }
-    printf("\n");
+    std::printf("\n");
 }
 
 /**
- * @brief 读取文本元信息文件（仅保留核心功能）
- * @param file_path 元信息文件路径
- * @param key 要读取的键名
- * @return 对应的值
+ * @brief 读取文本元信息文件。
  */
 inline int32_t ReadMetaValue(const std::string &file_path, const std::string &key)
 {
@@ -102,85 +171,158 @@ inline int32_t ReadMetaValue(const std::string &file_path, const std::string &ke
     if (!meta_file.is_open())
     {
         std::cerr << "Error: 无法打开元信息文件 " << file_path << std::endl;
-        exit(1);
+        std::exit(1);
     }
 
     std::string line;
     while (std::getline(meta_file, line))
     {
-        size_t colon_pos = line.find(":");
+        const size_t colon_pos = line.find(':');
         if (colon_pos == std::string::npos)
+        {
             continue;
+        }
 
         std::string line_key = line.substr(0, colon_pos);
-        line_key.erase(0, line_key.find_first_not_of(" \t"));
-        line_key.erase(line_key.find_last_not_of(" \t") + 1);
+        const size_t first = line_key.find_first_not_of(" \t");
+        const size_t last = line_key.find_last_not_of(" \t");
+        if (first == std::string::npos)
+        {
+            continue;
+        }
+        line_key = line_key.substr(first, last - first + 1);
 
         if (line_key == key)
         {
             std::string value_str = line.substr(colon_pos + 1);
-            value_str.erase(0, value_str.find_first_not_of(" \t"));
-            meta_file.close();
-            return std::stoi(value_str);
+            const size_t value_first = value_str.find_first_not_of(" \t");
+            if (value_first == std::string::npos)
+            {
+                std::cerr << "Error: 元信息键 " << key
+                          << " 的值为空: " << file_path << std::endl;
+                std::exit(1);
+            }
+
+            value_str.erase(0, value_first);
+            try
+            {
+                return std::stoi(value_str);
+            }
+            catch (const std::exception &exc)
+            {
+                std::cerr << "Error: 元信息键 " << key
+                          << " 的值不是有效整数: " << value_str
+                          << " (" << exc.what() << ")"
+                          << std::endl;
+                std::exit(1);
+            }
         }
     }
 
-    meta_file.close();
-    std::cerr << "Error: 在元信息文件中未找到键 " << key << std::endl;
-    exit(1);
+    std::cerr << "Error: 在元信息文件中未找到键 "
+              << key << ": " << file_path << std::endl;
+    std::exit(1);
 }
 
 /**
- * @brief 读取A矩阵的vector-CSR格式（保留核心功能）
- * @param M 矩阵行数
- * @param d 向量块维度
- * @param vec_csr_data 输出：vector-CSR数值（__fp16）
- * @param vec_csr_cols 输出：vector-CSR列索引
- * @param vec_csr_indptr 输出：vector-CSR行指针
- * @param num_vectors 输出：向量块数量
+ * @brief 原生读取 A 矩阵的 fp16 vector-CSR 格式。
  */
-inline void ReadAMatrixVectorCSR(int32_t M, int32_t &d,
-                          std::vector<__fp16> &vec_csr_data,
-                          std::vector<int32_t> &vec_csr_cols,
-                          std::vector<int32_t> &vec_csr_indptr,
-                          int32_t &num_vectors)
+inline void ReadAMatrixVectorCSR(int32_t M,
+                                 int32_t &d,
+                                 std::vector<__fp16> &vec_csr_data,
+                                 std::vector<int32_t> &vec_csr_cols,
+                                 std::vector<int32_t> &vec_csr_indptr,
+                                 int32_t &num_vectors)
 {
-    // 1. 读取vector-CSR元信息
-    num_vectors = ReadMetaValue("../../data/vector_csr/A_vector_csr_meta.txt", "num_vector_blocks");
-    d = ReadMetaValue("../../data/vector_csr/A_vector_csr_meta.txt", "d");
-    int32_t row_blocks = ReadMetaValue("../../data/vector_csr/A_vector_csr_meta.txt", "row_blocks_count");
+    const std::string meta_path =
+        "../../data/vector_csr/A_vector_csr_meta.txt";
 
-    // 2. 读取并转换vector-CSR data
-    size_t vec_data_count = num_vectors * d;
-    float *vec_data_float = new float[vec_data_count];
-    ReadBinFile<float>("../../data/vector_csr/A_data.bin", vec_data_float, vec_data_count);
+    num_vectors = ReadMetaValue(meta_path, "num_vector_blocks");
+    d = ReadMetaValue(meta_path, "d");
+    const int32_t row_blocks =
+        ReadMetaValue(meta_path, "row_blocks_count");
 
+    if (M <= 0 || d <= 0 || num_vectors < 0 || row_blocks <= 0)
+    {
+        std::cerr << "Error: 非法的vector-CSR元信息:"
+                  << " M=" << M
+                  << ", d=" << d
+                  << ", num_vectors=" << num_vectors
+                  << ", row_blocks=" << row_blocks
+                  << std::endl;
+        std::exit(1);
+    }
+
+    const int32_t expected_row_blocks = (M + d - 1) / d;
+    if (row_blocks != expected_row_blocks)
+    {
+        std::cerr << "Error: row_blocks_count与M/d不一致:"
+                  << " metadata=" << row_blocks
+                  << ", expected=" << expected_row_blocks
+                  << ", M=" << M
+                  << ", d=" << d
+                  << std::endl;
+        std::exit(1);
+    }
+
+    if (static_cast<size_t>(num_vectors) >
+        std::numeric_limits<size_t>::max() / static_cast<size_t>(d))
+    {
+        std::cerr << "Error: A vector element count overflow." << std::endl;
+        std::exit(1);
+    }
+    const size_t vec_data_count =
+        static_cast<size_t>(num_vectors) * static_cast<size_t>(d);
+
+    // A_data.bin 已经是 fp16，直接读入最终 host vector。
     vec_csr_data.resize(vec_data_count);
-    for (size_t i = 0; i < vec_data_count; i++)
+    ReadFp16("../../data/vector_csr/A_data.bin",
+             vec_csr_data.data(),
+             vec_data_count);
+
+    vec_csr_cols.resize(static_cast<size_t>(num_vectors));
+    ReadBinFile<int32_t>("../../data/vector_csr/A_cols.bin",
+                         vec_csr_cols.data(),
+                         vec_csr_cols.size());
+
+    vec_csr_indptr.resize(static_cast<size_t>(row_blocks) + 1);
+    ReadBinFile<int32_t>("../../data/vector_csr/A_indptr.bin",
+                         vec_csr_indptr.data(),
+                         vec_csr_indptr.size());
+
+    if (vec_csr_indptr.empty() || vec_csr_indptr.front() != 0)
     {
-        vec_csr_data[i] = (__fp16)vec_data_float[i];
+        std::cerr << "Error: A_indptr必须以0开始。" << std::endl;
+        std::exit(1);
     }
 
-    // 3. 读取vector-CSR cols和indptr
-    vec_csr_cols.resize(num_vectors);
-    ReadBinFile<int32_t>("../../data/vector_csr/A_cols.bin", vec_csr_cols.data(), num_vectors);
-
-    vec_csr_indptr.resize(row_blocks + 1);
-    ReadBinFile<int32_t>("../../data/vector_csr/A_indptr.bin", vec_csr_indptr.data(), row_blocks + 1);
-
-    // 4. 打印验证信息
-    std::cout << "\n>>> A矩阵vector-CSR格式信息:" << std::endl;
-    std::cout << "向量块数量: " << num_vectors << "  向量维度d: " << d << std::endl;
-    std::cout << "行块数: " << row_blocks << "  行指针长度: " << vec_csr_indptr.size() << std::endl;
-    std::cout << ">>> 前16个元素（float）:" << std::endl;
-    for (size_t i = 0; i < 16 && i < vec_data_count; i++)
+    for (size_t i = 0; i + 1 < vec_csr_indptr.size(); ++i)
     {
-        printf("%.4f ", (float)vec_data_float[i]);
-        if ((i + 1) % 8 == 0)
-            printf("\n");
+        if (vec_csr_indptr[i + 1] < vec_csr_indptr[i])
+        {
+            std::cerr << "Error: A_indptr不是单调非递减，位置 "
+                      << i << ": " << vec_csr_indptr[i]
+                      << " -> " << vec_csr_indptr[i + 1]
+                      << std::endl;
+            std::exit(1);
+        }
     }
-    printf("\n");
-    delete[] vec_data_float;
+
+    if (vec_csr_indptr.back() != num_vectors)
+    {
+        std::cerr << "Error: A_indptr末尾与向量块数量不一致:"
+                  << " indptr.back()=" << vec_csr_indptr.back()
+                  << ", num_vectors=" << num_vectors
+                  << std::endl;
+        std::exit(1);
+    }
+
+    std::cout << "\n>>> A矩阵原生fp16 vector-CSR格式信息:" << std::endl;
+    std::cout << "向量块数量: " << num_vectors
+              << "  向量维度d: " << d << std::endl;
+    std::cout << "行块数: " << row_blocks
+              << "  行指针长度: " << vec_csr_indptr.size()
+              << std::endl;
 }
 
 #endif // FILE_UTILS_H
