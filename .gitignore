@@ -1,0 +1,90 @@
+# binary files
+*.so
+
+cmake-build-debugindocker/
+.DS_Store
+# distribution and packaging
+build/
+build_out/
+output/
+dist/
+*.egg-info/
+*.egg
+*.whl
+/third_party
+
+# vim cache
+*.swp
+
+# python cache
+*.pyc
+__pycache__
+MANIFEST.in
+
+# python ut/st
+cov_report/
+report/
+data/
+*.dump
+!**/st/msopgen/simulator/*.dump
+tf_plugin_model.pb
+V*_onnx_plugin_model.onnx
+
+# protobuf
+*.pb.h
+*.pb.c
+
+# cann tmp
+lib/
+kernel_meta/
+
+# Jetbrain
+.idea
+cmake-build-debug
+cmake-build-release
+
+# Visual Studio
+.vs
+
+# Visual Studio Code
+.vscode
+*.tmp
+*.temp
+
+# ModelArts
+.arts
+
+# UT report file
+ut_report.txt
+
+# ascend package download dir
+ascend_download
+
+# makeself
+makeself
+
+# tbetoolkits log files
+tbetoolkits-*.log
+*_result.csv
+
+# local build package
+single/
+scripts/ci/tmp/
+pr_filelist.txt
+
+# agent
+.claude
+.opencode
+.agent
+opencode.json
+
+# Local model config (generated from template)
+agent/agents/model_config.json
+
+# spmm_1d generated datasets and profiling results
+test/spmm_1d/arch22/datasets_full/
+test/spmm_1d/arch22/datasets_error/
+test/spmm_1d/arch22/scripts/prof/
+test/spmm_1d/arch22/scripts/prof_time_cases/
+test/spmm_1d/arch22/scripts/prof_memory_cases/
+test/spmm_1d/arch22/scripts/error_test_results/
