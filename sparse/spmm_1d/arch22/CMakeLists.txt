@@ -1,13 +1,3 @@
-# ----------------------------------------------------------------------------------------------------------
-# Copyright (c) 2026 Huawei Technologies Co., Ltd.
-# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
-# CANN Open Software License Agreement Version 2.0 (the "License").
-# Please refer to the License for details. You may not use this file except in compliance with the License.
-# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
-# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
-# See LICENSE in the root of the software repository for the full text of the License.
-# ----------------------------------------------------------------------------------------------------------
-
 set(SPMM_1D_HOST_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/spmm_1d_host.cpp
 )
@@ -54,10 +44,10 @@ set(SPMM_1D_CCE_INCLUDE_OPTIONS
 
 set(SPMM_1D_KERNEL_BINARIES "")
 
-function(add_spmm_1d_kernel_variant variant_name aic_n_batch sparse_k_tile b_pack_n_batch)
-    set(aic_object ${SPMM_1D_KERNEL_OUTPUT_DIR}/${variant_name}_aic.o)
-    set(aiv_object ${SPMM_1D_KERNEL_OUTPUT_DIR}/${variant_name}_aiv.o)
-    set(kernel_binary ${SPMM_1D_KERNEL_OUTPUT_DIR}/${variant_name}.o)
+function(add_spmm_1d_kernel_family kernel_name family_define)
+    set(aic_object ${SPMM_1D_KERNEL_OUTPUT_DIR}/${kernel_name}_aic.o)
+    set(aiv_object ${SPMM_1D_KERNEL_OUTPUT_DIR}/${kernel_name}_aiv.o)
+    set(kernel_binary ${SPMM_1D_KERNEL_OUTPUT_DIR}/${kernel_name}.o)
 
     set(common_options
         -std=c++17
@@ -66,13 +56,8 @@ function(add_spmm_1d_kernel_variant variant_name aic_n_batch sparse_k_tile b_pac
         -O2
         --cce-aicore-only
         -DASCEND910B3
-        -DSPMM_KERNEL_NAME=${variant_name}
-        -DSPMM_AIC_N_BATCH=${aic_n_batch}
-        -DSPMM_SPARSE_K_TILE=${sparse_k_tile}
-        -DSPMM_B_PACK_N_BATCH=${b_pack_n_batch}
-        -DSPMM_B_PACK_PIPE_DEPTH=2
-        -DSPMM_ENABLE_DEBUG=${SPMM_1D_ENABLE_DEBUG_VALUE}
-        -DSPMM_ENABLE_B_L1_LOOKAHEAD=${SPMM_1D_ENABLE_B_L1_LOOKAHEAD_VALUE}
+        -DSPMM_KERNEL_NAME=${kernel_name}
+        -D${family_define}=1
         ${SPMM_1D_CCE_INCLUDE_OPTIONS}
     )
 
@@ -83,10 +68,10 @@ function(add_spmm_1d_kernel_variant variant_name aic_n_batch sparse_k_tile b_pac
                 ${SPMM_1D_KERNEL_SOURCE} -o ${aic_object}
         DEPENDS
             ${SPMM_1D_KERNEL_SOURCE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/internal/spmm_1d_kernel_variant.inc
+            ${CMAKE_CURRENT_SOURCE_DIR}/internal/spmm_1d_tiling_keys.h
             ${CMAKE_CURRENT_SOURCE_DIR}/internal/spmm_1d_kernel_utils.h
             ${CMAKE_CURRENT_SOURCE_DIR}/internal/spmm_1d_fp16_utils.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/internal/spmm_1d_fp32_utils.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/internal/spmm_1d_types.h
         VERBATIM
     )
 
@@ -97,16 +82,16 @@ function(add_spmm_1d_kernel_variant variant_name aic_n_batch sparse_k_tile b_pac
                 ${SPMM_1D_KERNEL_SOURCE} -o ${aiv_object}
         DEPENDS
             ${SPMM_1D_KERNEL_SOURCE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/internal/spmm_1d_kernel_variant.inc
+            ${CMAKE_CURRENT_SOURCE_DIR}/internal/spmm_1d_tiling_keys.h
             ${CMAKE_CURRENT_SOURCE_DIR}/internal/spmm_1d_kernel_utils.h
             ${CMAKE_CURRENT_SOURCE_DIR}/internal/spmm_1d_fp16_utils.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/internal/spmm_1d_fp32_utils.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/internal/spmm_1d_types.h
         VERBATIM
     )
 
     add_custom_command(
         OUTPUT ${kernel_binary}
-        COMMAND ${SPMM_1D_LLD} -m aicorelinux -Ttext=0 -z separate-code
+        COMMAND ${SPMM_1D_LLD} -m aicorelinux -Ttext=0
                 ${aic_object} ${aiv_object}
                 --allow-multiple-definition -static -o ${kernel_binary}
         DEPENDS ${aic_object} ${aiv_object}
@@ -119,16 +104,12 @@ function(add_spmm_1d_kernel_variant variant_name aic_n_batch sparse_k_tile b_pac
     )
 endfunction()
 
-# Optimized small-row variants.
-add_spmm_1d_kernel_variant(spmm_1d_kernel_aic16_ktile128_bpack512 16 128 32)
-add_spmm_1d_kernel_variant(spmm_1d_kernel_aic16_ktile128_bpack1024 16 128 64)
-add_spmm_1d_kernel_variant(spmm_1d_kernel_aic8_ktile256_bpack512 8 256 32)
-
-# Baseline/fallback variants.
-add_spmm_1d_kernel_variant(spmm_1d_kernel_aic8_ktile256 8 256 64)
-add_spmm_1d_kernel_variant(spmm_1d_kernel_aic4_ktile512 4 512 64)
-add_spmm_1d_kernel_variant(spmm_1d_kernel_aic2_ktile1024 2 1024 64)
-add_spmm_1d_kernel_variant(spmm_1d_kernel_aic1_ktile2048 1 2048 64)
+# Build one workspace kernel family and one direct-gather kernel family. The
+# tiling-key dispatch occurs once at kernel entry.
+add_spmm_1d_kernel_family(
+    spmm_1d_kernel_workspace_unified SPMM_KERNEL_FAMILY_WORKSPACE)
+add_spmm_1d_kernel_family(
+    spmm_1d_kernel_direct SPMM_KERNEL_FAMILY_DIRECT)
 
 add_custom_target(spmm_1d_kernels ALL DEPENDS ${SPMM_1D_KERNEL_BINARIES})
 

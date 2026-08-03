@@ -1,14 +1,3 @@
-#!/bin/bash
-# ----------------------------------------------------------------------------------------------------------
-# Copyright (c) 2026 Huawei Technologies Co., Ltd.
-# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
-# CANN Open Software License Agreement Version 2.0 (the "License").
-# Please refer to the License for details. You may not use this file except in compliance with the License.
-# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
-# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
-# See LICENSE in the root of the software repository for the full text of the License.
-# ----------------------------------------------------------------------------------------------------------
-
 set -e
 
 BUILD_DIR=build
@@ -26,7 +15,7 @@ CANN_3RD_LIB_PATH="${BUILD_PATH}/third_party"
 
 ARCH_INFO=$(uname -m)
 
-# 分隔线和错误打印函数（参考 ops-blas build.sh）
+# Formatting and error-reporting helpers.
 dotted_line="----------------------------------------------------------------"
 print_error() {
   echo
@@ -37,13 +26,13 @@ print_error() {
   echo
 }
 
-# 支持的 SOC 版本
-# 按字符串长度从长到短排序，避免前缀匹配时出错
-SUPPORT_COMPUTE_UNIT_SHORT=("ascend910_93" "ascend910b" "ascend950" "ascend310p")
+# Supported SoC versions.
+# Keep longer names first to avoid incorrect prefix matches.
+SUPPORT_COMPUTE_UNIT_SHORT=("ascend910_93" "ascend910b")
 SUPPORT_COMPUTE_UNIT_SHORT=($(printf '%s\n' "${SUPPORT_COMPUTE_UNIT_SHORT[@]}" | awk '{print length($0) " " $0}' | sort -rn | cut -d ' ' -f2-))
 
 # ==========================
-# 环境检查（Ascend/CANN）
+# Validate the Ascend CANN environment.
 # ==========================
 ASCEND_HOME="${ASCEND_HOME_PATH:-${ASCEND_TOOLKIT_HOME}}"
 if [ -z "${ASCEND_HOME}" ]; then
@@ -53,14 +42,14 @@ if [ -z "${ASCEND_HOME}" ]; then
     echo "  or source \${HOME}/Ascend/ascend-toolkit/latest/set_env.sh"
     exit 1
 fi
-# 确保后续使用的 ASCEND_HOME_PATH 有值
+# Ensure ASCEND_HOME_PATH is available to subsequent commands.
 export ASCEND_HOME_PATH="${ASCEND_HOME_PATH:-${ASCEND_HOME}}"
-# test 使用变量
+# Test options.
 export LINUX_INCLUDE_PATH="${ASCEND_HOME_PATH}/${ARCH_INFO}-linux/include"
 export EAGER_LIBRARY_PATH="${ASCEND_HOME_PATH}/lib64"
 
 # ==========================
-# 解析参数
+# Parse command-line arguments.
 # ==========================
 for arg in "$@"; do
     case $arg in
@@ -79,25 +68,25 @@ for arg in "$@"; do
         *)
             echo "Unknown option: $arg"
             echo "Usage:"
-            echo "  bash build.sh                                # 只编译库"
-            echo "  bash build.sh --ops=spmv                       # 编译指定算子"
-            echo "  bash build.sh --ops=spmv,spmm                  # 编译多个算子（逗号分隔）"
-            echo "  bash build.sh --run                            # 编译并运行全部 test"
-            echo "  bash build.sh --ops=spmv --run                 # 编译并运行指定算子测试"
-            echo "  bash build.sh --pkg                            # 编译并打包 run 包"
-            echo "  bash build.sh --pkg --soc=ascend950            # 打包指定 SOC 的 run 包"
+            echo "  bash build.sh                                # Build the library only"
+            echo "  bash build.sh --ops=spmm_1d                    # Build AscSpMM"
+            echo "  bash build.sh --ops=spmm_1d --run              # Build and run the AscSpMM test"
+            echo "  bash build.sh --run                            # Build and run all available tests"
+            echo "  bash build.sh --soc=ascend910_93               # Build for Ascend 910_93"
+            echo "  bash build.sh --pkg                            # Build and package"
+            echo "  bash build.sh --pkg --soc=ascend910b3          # Package for Ascend 910B3"
             exit 1
             ;;
     esac
 done
 
-# 校验 --run 和 --pkg 不能同时使用
+# --run and --pkg are mutually exclusive.
 if [ "${RUN_TEST}" == "ON" ] && [ "${ENABLE_PACKAGE}" == "TRUE" ]; then
   print_error "--run cannot be used with --pkg"
   exit 1
 fi
 
-# --run 且未指定 --ops：默认包含 test 下所有含 CMakeLists.txt 的算子子目录
+# With --run and no --ops, select all test subdirectories containing CMakeLists.txt.
 if [ "${RUN_TEST}" == "ON" ] && [ -z "${BUILD_OPS}" ]; then
     TEST_OP_LIST=()
     shopt -s nullglob
@@ -119,17 +108,17 @@ fi
 echo "BUILD_OPS=${BUILD_OPS}, RUN_TEST=${RUN_TEST}, ENABLE_PACKAGE=${ENABLE_PACKAGE}"
 
 # ==========================
-# 构建
+# Build.
 # ==========================
 rm -rf ${BUILD_DIR}
 mkdir -p ${BUILD_DIR}
 
-# 默认 SOC_VERSION，ASCEND_CANN_PACKAGE_PATH 使用环境变量
+# Set the default SoC and use the environment-provided CANN path.
 if [ -z "${SOC_VERSION}" ]; then
     SOC_VERSION="ascend910b3"
 fi
 
-# 校验 SOC 是否在支持列表中（前缀匹配）
+# Validate the SoC using prefix matching.
 soc_lower=$(echo "${SOC_VERSION}" | tr '[:upper:]' '[:lower:]')
 matched=""
 for support_unit in "${SUPPORT_COMPUTE_UNIT_SHORT[@]}"; do
@@ -146,7 +135,7 @@ fi
 
 CMAKE_OPTIONS="-DSOC_VERSION=${SOC_VERSION} -DASCEND_CANN_PACKAGE_PATH=${ASCEND_HOME}"
 
-# 帮助 find_package(ASC) 定位 ASCConfig.cmake（CMake 查找 ASC/ASCConfig.cmake 或 ASC/asc-config.cmake）
+# Help find_package(ASC) locate ASCConfig.cmake.
 if [ -z "${ASC_DIR}" ]; then
     for p in "${ASCEND_HOME}/lib64/cmake" "${ASCEND_HOME}/compiler/latest/lib64/cmake" \
              "${ASCEND_HOME}/ascendc/lib64/cmake"; do
@@ -159,9 +148,14 @@ fi
 [ -n "${ASC_DIR}" ] && CMAKE_OPTIONS="${CMAKE_OPTIONS} -DASC_DIR=${ASC_DIR}"
 
 if [ -n "${BUILD_OPS}" ]; then
-    # 将逗号分隔转换为 CMake 列表格式（分号分隔）
+    # Convert the comma-separated operator list to a CMake list.
     TEST_NAMES_CMAKE="${BUILD_OPS//,/;}"
     CMAKE_OPTIONS="${CMAKE_OPTIONS} -DBUILD_TEST=ON -DTEST_NAMES=${TEST_NAMES_CMAKE}"
+fi
+
+# Generate test data only when --run is explicitly requested.
+if [ "${RUN_TEST}" == "ON" ]; then
+    CMAKE_OPTIONS="${CMAKE_OPTIONS} -DSPMM_1D_GENERATE_TEST_DATA=ON"
 fi
 
 if [ "${ENABLE_PACKAGE}" == "TRUE" ]; then
@@ -178,10 +172,10 @@ fi
 
 
 # ==========================
-# 运行算子测试
+# Run operator tests.
 # ==========================
 if [ "${RUN_TEST}" == "ON" ]; then
-    # 将逗号分隔的算子名转换为数组
+    # Convert the comma-separated operator names to an array.
     IFS=',' read -ra OP_ARRAY <<< "${BUILD_OPS}"
 
     FAILED_OPS=()
@@ -253,7 +247,7 @@ PY_MANIFEST
                 "${TEST_VERIFY_LEVEL}" "${TEST_DEVICE_ID}"
         fi
 
-        # 临时禁用 errexit 以捕获测试退出码
+        # Disable errexit while capturing the test exit code.
         set +e
         ACLSPARSE_SPMM_1D_KERNEL_DIR="${BUILD_OUT_PATH}/lib64/spmm_1d_kernels" \
         LD_LIBRARY_PATH="${BUILD_OUT_PATH}/lib64:${LD_LIBRARY_PATH}" \
@@ -269,7 +263,7 @@ PY_MANIFEST
         fi
     done
 
-    # 汇总测试结果
+    # Summarize test results.
     echo ""
     echo "========================================"
     echo "Test Summary:"

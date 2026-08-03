@@ -1,11 +1,3 @@
-// Copyright (c) 2026 AscSpMM Contributors.
-// This program is free software, you can redistribute it and/or modify it under the terms and conditions of
-// CANN Open Software License Agreement Version 2.0 (the "License").
-// Please refer to the License for details. You may not use this file except in compliance with the License.
-// THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
-// INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
-// See LICENSE in the root of the software repository for the full text of the License.
-
 #include "cann_ops_sparse.h"
 
 #include <dlfcn.h>
@@ -27,10 +19,6 @@
 
 #ifndef SPMM_1D_SUPPORTED_SOC
 #define SPMM_1D_SUPPORTED_SOC 0
-#endif
-
-#ifndef SPMM_ENABLE_DEBUG
-#define SPMM_ENABLE_DEBUG 0
 #endif
 
 namespace {
@@ -67,8 +55,7 @@ struct KernelArgs {
     int64_t maxVectorsPerRow;
     int64_t numNBlocks;
     int64_t ldc;
-    int32_t *debugOutput;
-    int32_t debugEnable;
+    int64_t tilingKey;
 };
 
 std::vector<RegisteredBinaryStorage> &BinaryStorage()
@@ -253,12 +240,7 @@ aclsparseStatus_t BuildLaunchPlan(
         return ACL_SPARSE_STATUS_INVALID_VALUE;
     }
 
-    SpmmTilingMode mode = SpmmTilingMode::Auto;
-    if (!ResolveSpmmTilingModeFromEnvironment(&mode)) {
-        return ACL_SPARSE_STATUS_INVALID_VALUE;
-    }
-
-    plan->tiling = SelectSpmmTilingConfig(maxVectorsPerRow, n, mode);
+    plan->tiling = SelectSpmmTilingConfig(maxVectorsPerRow, n);
     plan->paddedN = GetSpmmPaddedN(n, plan->tiling);
     if (plan->paddedN <= 0 || plan->paddedN > std::numeric_limits<int32_t>::max()) {
         return ACL_SPARSE_STATUS_INVALID_VALUE;
@@ -329,9 +311,7 @@ aclsparseStatus_t LaunchSpmm(
     const void *b,
     void *c,
     void *bPackWorkspace,
-    size_t bPackWorkspaceSize,
-    int32_t *debugOutput,
-    int32_t debugEnable)
+    size_t bPackWorkspaceSize)
 {
     if (handle == nullptr) {
         return ACL_SPARSE_STATUS_HANDLE_IS_NULLPTR;
@@ -341,18 +321,10 @@ aclsparseStatus_t LaunchSpmm(
 #endif
     if (m <= 0 || n <= 0 || k <= 0 || vectorLength != SPMM_1D_VECTOR_LENGTH ||
         (m % vectorLength) != 0 || maxVectorsPerRow < 0 ||
-        (debugEnable != 0 && debugEnable != 1) ||
         values == nullptr || columnIndices == nullptr || rowOffsets == nullptr ||
-        b == nullptr || c == nullptr || bPackWorkspace == nullptr ||
-        (debugEnable != 0 && debugOutput == nullptr)) {
+        b == nullptr || c == nullptr || bPackWorkspace == nullptr) {
         return ACL_SPARSE_STATUS_INVALID_VALUE;
     }
-#if !SPMM_ENABLE_DEBUG
-    if (debugEnable != 0) {
-        return ACL_SPARSE_STATUS_NOT_SUPPORTED;
-    }
-#endif
-
     SpmmLaunchPlan plan {};
     aclsparseStatus_t status = BuildLaunchPlan(
         m, n, vectorLength, maxVectorsPerRow, true, &plan);
@@ -401,8 +373,7 @@ aclsparseStatus_t LaunchSpmm(
     args.maxVectorsPerRow = maxVectorsPerRow;
     args.numNBlocks = numNBlocks;
     args.ldc = m;
-    args.debugOutput = debugOutput;
-    args.debugEnable = debugEnable;
+    args.tilingKey = plan.tiling.tiling_key;
 
     ret = rtKernelLaunch(
         plan.tiling.kernel_name,
@@ -435,15 +406,9 @@ extern "C" aclsparseStatus_t aclsparseSpmm_1d(
     const int32_t *rowOffsets,
     const void *b,
     void *c,
-    const int64_t *bPackOffsets,
     int64_t totalBPackElements,
-    void *bPackWorkspace,
-    int32_t *debugOutput,
-    int32_t debugEnable)
+    void *bPackWorkspace)
 {
-    // The per-core ring does not consume row-block offsets. Keep the pointer
-    // in the established ABI but intentionally ignore it.
-    (void)bPackOffsets;
     size_t workspaceSize = 0;
     if (!CheckedElementsToBytes(totalBPackElements, &workspaceSize)) {
         return ACL_SPARSE_STATUS_INVALID_VALUE;
@@ -451,5 +416,5 @@ extern "C" aclsparseStatus_t aclsparseSpmm_1d(
     return LaunchSpmm(
         handle, m, n, k, vectorLength, values, maxVectorsPerRow,
         columnIndices, rowOffsets, b, c, bPackWorkspace,
-        workspaceSize, debugOutput, debugEnable);
+        workspaceSize);
 }

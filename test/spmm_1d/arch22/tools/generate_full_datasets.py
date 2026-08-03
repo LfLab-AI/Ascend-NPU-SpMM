@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 AscSpMM Contributors.
-# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
-# CANN Open Software License Agreement Version 2.0 (the "License").
-# Please refer to the License for details. You may not use this file except in compliance with the License.
-# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
-# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
-# See LICENSE in the root of the software repository for the full text of the License.
-
 """Generate reusable SpMM datasets for time and memory batch tests.
 
 Published data contract:
@@ -26,11 +18,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import shutil
 import sys
 import zlib
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_FLOOR
 from pathlib import Path
 from typing import Optional
 
@@ -39,10 +33,26 @@ TOOL_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = TOOL_DIR.parent
 SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 DEFAULT_CASES = TOOL_DIR / "spmm_1d_benchmark_cases.json"
-DEFAULT_OUT = PROJECT_ROOT / "datasets_full"
+DEFAULT_OUT = PROJECT_ROOT / "datasets"
 CASE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 DATA_CONTRACT = "fp16_inputs_fp32_reference"
-GENERATOR_VERSION = 2
+GENERATOR_VERSION = 3
+
+
+def normalize_sparsity(value: object) -> float:
+    sparsity = float(value)
+    if not math.isfinite(sparsity) or not 0.0 <= sparsity < 100.0:
+        raise ValueError(f"sparsity must be finite and in [0, 100), got {value}")
+    return sparsity
+
+
+def num_vector_blocks(case: dict) -> int:
+    m, k, d = (int(case[key]) for key in ("M", "K", "d"))
+    sparsity = normalize_sparsity(case["sparsity"])
+    density = (Decimal("100") - Decimal(str(sparsity))) / Decimal("100")
+    target = Decimal(m) * Decimal(k) * density / Decimal(d)
+    blocks = int(target.to_integral_value(rounding=ROUND_FLOOR))
+    return max(1, min(blocks, (m // d) * k))
 
 
 def load_cases(path: Path) -> list[dict]:
@@ -106,13 +116,11 @@ def validate_case(case: dict) -> None:
         if key not in case:
             raise ValueError(f"case is missing {key}: {case}")
     m, n, k, d = (int(case[key]) for key in ("M", "N", "K", "d"))
-    sparsity = int(case["sparsity"])
+    sparsity = normalize_sparsity(case["sparsity"])
     if min(m, n, k, d) <= 0:
         raise ValueError(f"dimensions must be positive: {case['name']}")
     if m % d != 0:
         raise ValueError(f"M must be divisible by d: {case['name']}")
-    if not 0 <= sparsity < 100:
-        raise ValueError(f"sparsity must be in [0, 100): {case['name']}")
 
 
 def case_seed(base_seed: int, case: dict) -> int:
@@ -122,12 +130,16 @@ def case_seed(base_seed: int, case: dict) -> int:
 
 
 def storage_estimate(case: dict) -> dict[str, int]:
-    m, n, k = (int(case[key]) for key in ("M", "N", "K"))
+    m, n, k, d = (int(case[key]) for key in ("M", "N", "K", "d"))
+    blocks = num_vector_blocks(case)
+    vector_csr_bytes = blocks * d * 2 + blocks * 4 + (m // d + 1) * 4
+    b_bytes = k * n * 2
+    c_bytes = m * n * 4
     return {
-        "A_dense_fp16_bytes": m * k * 2,
-        "B_dense_fp16_bytes": k * n * 2,
-        "C_dense_fp32_bytes": m * n * 4,
-        "dense_abc_bytes": m * k * 2 + k * n * 2 + m * n * 4,
+        "vector_csr_bytes": vector_csr_bytes,
+        "B_dense_fp16_bytes": b_bytes,
+        "C_dense_fp32_bytes": c_bytes,
+        "dataset_bytes": vector_csr_bytes + b_bytes + c_bytes,
     }
 
 
@@ -202,9 +214,16 @@ def current_manifest(case_dir: Path, case: dict, seed: int) -> bool:
             return False
         if int(manifest.get("seed", -1)) != seed:
             return False
-        for key in ("M", "N", "K", "sparsity", "d"):
+        for key in ("M", "N", "K", "d"):
             if int(manifest.get(key, -1)) != int(case[key]):
                 return False
+        if not math.isclose(
+            float(manifest.get("sparsity", -1.0)),
+            normalize_sparsity(case["sparsity"]),
+            rel_tol=0.0,
+            abs_tol=1.0e-12,
+        ):
+            return False
         return str(manifest.get("name")) == str(case["name"])
     except (OSError, ValueError, TypeError):
         return False
@@ -222,13 +241,11 @@ def write_manifest(case_dir: Path, case: dict, seed: int) -> None:
         "storage_estimate": storage_estimate(case),
         "actual_sizes": sizes,
         "layout": {
-            "A_dense.bin": "M x K row-major fp16 (optional backup)",
             "B_dense.bin": "K x N row-major fp16",
             "C_dense.bin": (
                 "M x N row-major fp32 reference computed from the exact "
                 "quantized fp16 A/B values"
             ),
-            "csr/A_data.bin": "standard CSR values, fp16 (backup)",
             "vector_csr/A_data.bin": (
                 "vector blocks, fp16, d contiguous values per vector"
             ),
@@ -254,6 +271,7 @@ def generate_case(
     out_root: Path,
     force: bool,
     base_seed: int,
+    chunk_mib: int,
 ) -> None:
     validate_case(case)
     sys.path.insert(0, str(SCRIPTS_DIR))
@@ -287,8 +305,8 @@ def generate_case(
         f"sparsity={case['sparsity']} d={case['d']} seed={seed}"
     )
     print(
-        "      dense A/B/C estimate: "
-        f"{storage_estimate(case)['dense_abc_bytes'] / (1024 ** 3):.3f} GiB"
+        "      dataset estimate: "
+        f"{storage_estimate(case)['dataset_bytes'] / (1024 ** 3):.3f} GiB"
     )
 
     np.random.seed(seed)
@@ -297,10 +315,11 @@ def generate_case(
             int(case["M"]),
             int(case["N"]),
             int(case["K"]),
-            int(case["sparsity"]),
+            normalize_sparsity(case["sparsity"]),
             int(case["d"]),
             str(case_dir),
             dtype="fp16",
+            chunk_mib=chunk_mib,
         )
         write_manifest(case_dir, case, seed)
     except Exception:
@@ -338,13 +357,21 @@ def main() -> int:
     parser.add_argument("--m", type=int)
     parser.add_argument("--n", type=int)
     parser.add_argument("--k", type=int)
-    parser.add_argument("--sparsity", type=int)
+    parser.add_argument("--sparsity", type=float)
     parser.add_argument("--d", type=int)
     parser.add_argument("--source-hint")
+    parser.add_argument(
+        "--chunk-mib",
+        type=int,
+        default=64,
+        help="maximum temporary memory used by the scalable generator",
+    )
     args = parser.parse_args()
 
     if args.base_seed < 0:
         parser.error("--base-seed must be non-negative")
+    if args.chunk_mib <= 0:
+        parser.error("--chunk-mib must be positive")
     try:
         custom_case = build_custom_case(args)
         if custom_case is not None and args.only:
@@ -354,7 +381,9 @@ def main() -> int:
         )
         args.out.mkdir(parents=True, exist_ok=True)
         for case in cases:
-            generate_case(case, args.out.resolve(), args.force, args.base_seed)
+            generate_case(
+                case, args.out.resolve(), args.force, args.base_seed, args.chunk_mib
+            )
     except (ValueError, RuntimeError) as exc:
         parser.error(str(exc))
     return 0

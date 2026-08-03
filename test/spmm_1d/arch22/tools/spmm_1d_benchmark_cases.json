@@ -1,10 +1,9 @@
 {
+  "benchmark": "square_and_special",
   "notes": [
-    "Benchmark cases for SpMM pass-through, memory-footprint tests, and performance comparison.",
-    "All 42 cases are included in memory-footprint testing.",
-    "All 28 square cases are in the performance-comparison subset: sizes 64, 256, 512, 1024, 2048, 4096, and 8192, each at sparsity 90/95/98/99.",
-    "Rectangular and special cases are pass-through and memory-test cases at sparsity 95/98, but are not in compare_square.",
-    "All case names start with bench_ so existing generated datasets can be reused by generate_full_datasets.py."
+    "Combined benchmark set used for correctness, performance, error, and memory tests.",
+    "Benchmark cases used by the time, memory, and numerical-error scripts.",
+    "All cases use vector length d=16."
   ],
   "cases": [
     {
@@ -18,7 +17,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m64_n64_k64_s95_d16",
@@ -31,7 +30,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m64_n64_k64_s98_d16",
@@ -44,7 +43,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m64_n64_k64_s99_d16",
@@ -57,7 +56,33 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
+    },
+    {
+      "name": "bench_sq_m64_n64_k64_s99p5_d16",
+      "M": 64,
+      "N": 64,
+      "K": 64,
+      "sparsity": 99.5,
+      "d": 16,
+      "roles": [
+        "pass_square",
+        "compare_square"
+      ],
+      "source_hint": "square performance benchmark"
+    },
+    {
+      "name": "bench_sq_m64_n64_k64_s99p9_d16",
+      "M": 64,
+      "N": 64,
+      "K": 64,
+      "sparsity": 99.9,
+      "d": 16,
+      "roles": [
+        "pass_square",
+        "compare_square"
+      ],
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m256_n256_k256_s90_d16",
@@ -70,7 +95,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m256_n256_k256_s95_d16",
@@ -83,7 +108,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m256_n256_k256_s98_d16",
@@ -96,7 +121,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m256_n256_k256_s99_d16",
@@ -109,7 +134,33 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
+    },
+    {
+      "name": "bench_sq_m256_n256_k256_s99p5_d16",
+      "M": 256,
+      "N": 256,
+      "K": 256,
+      "sparsity": 99.5,
+      "d": 16,
+      "roles": [
+        "pass_square",
+        "compare_square"
+      ],
+      "source_hint": "square performance benchmark"
+    },
+    {
+      "name": "bench_sq_m256_n256_k256_s99p9_d16",
+      "M": 256,
+      "N": 256,
+      "K": 256,
+      "sparsity": 99.9,
+      "d": 16,
+      "roles": [
+        "pass_square",
+        "compare_square"
+      ],
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m512_n512_k512_s90_d16",
@@ -122,7 +173,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m512_n512_k512_s95_d16",
@@ -135,7 +186,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m512_n512_k512_s98_d16",
@@ -148,7 +199,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m512_n512_k512_s99_d16",
@@ -161,7 +212,33 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test"
+      "source_hint": "square performance benchmark"
+    },
+    {
+      "name": "bench_sq_m512_n512_k512_s99p5_d16",
+      "M": 512,
+      "N": 512,
+      "K": 512,
+      "sparsity": 99.5,
+      "d": 16,
+      "roles": [
+        "pass_square",
+        "compare_square"
+      ],
+      "source_hint": "square performance benchmark"
+    },
+    {
+      "name": "bench_sq_m512_n512_k512_s99p9_d16",
+      "M": 512,
+      "N": 512,
+      "K": 512,
+      "sparsity": 99.9,
+      "d": 16,
+      "roles": [
+        "pass_square",
+        "compare_square"
+      ],
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m1024_n1024_k1024_s90_d16",
@@ -174,7 +251,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m1024_n1024_k1024_s95_d16",
@@ -187,7 +264,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m1024_n1024_k1024_s98_d16",
@@ -200,7 +277,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m1024_n1024_k1024_s99_d16",
@@ -213,7 +290,33 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test"
+      "source_hint": "square performance benchmark"
+    },
+    {
+      "name": "bench_sq_m1024_n1024_k1024_s99p5_d16",
+      "M": 1024,
+      "N": 1024,
+      "K": 1024,
+      "sparsity": 99.5,
+      "d": 16,
+      "roles": [
+        "pass_square",
+        "compare_square"
+      ],
+      "source_hint": "square performance benchmark"
+    },
+    {
+      "name": "bench_sq_m1024_n1024_k1024_s99p9_d16",
+      "M": 1024,
+      "N": 1024,
+      "K": 1024,
+      "sparsity": 99.9,
+      "d": 16,
+      "roles": [
+        "pass_square",
+        "compare_square"
+      ],
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m2048_n2048_k2048_s90_d16",
@@ -226,7 +329,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m2048_n2048_k2048_s95_d16",
@@ -239,7 +342,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m2048_n2048_k2048_s98_d16",
@@ -252,7 +355,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m2048_n2048_k2048_s99_d16",
@@ -265,7 +368,33 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test"
+      "source_hint": "square performance benchmark"
+    },
+    {
+      "name": "bench_sq_m2048_n2048_k2048_s99p5_d16",
+      "M": 2048,
+      "N": 2048,
+      "K": 2048,
+      "sparsity": 99.5,
+      "d": 16,
+      "roles": [
+        "pass_square",
+        "compare_square"
+      ],
+      "source_hint": "square performance benchmark"
+    },
+    {
+      "name": "bench_sq_m2048_n2048_k2048_s99p9_d16",
+      "M": 2048,
+      "N": 2048,
+      "K": 2048,
+      "sparsity": 99.9,
+      "d": 16,
+      "roles": [
+        "pass_square",
+        "compare_square"
+      ],
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m4096_n4096_k4096_s90_d16",
@@ -278,7 +407,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m4096_n4096_k4096_s95_d16",
@@ -291,7 +420,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m4096_n4096_k4096_s98_d16",
@@ -304,7 +433,7 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
     },
     {
       "name": "bench_sq_m4096_n4096_k4096_s99_d16",
@@ -317,10 +446,36 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
     },
     {
-      "name": "bench_stress_m8192_n8192_k8192_s90_d16",
+      "name": "bench_sq_m4096_n4096_k4096_s99p5_d16",
+      "M": 4096,
+      "N": 4096,
+      "K": 4096,
+      "sparsity": 99.5,
+      "d": 16,
+      "roles": [
+        "pass_square",
+        "compare_square"
+      ],
+      "source_hint": "square performance benchmark"
+    },
+    {
+      "name": "bench_sq_m4096_n4096_k4096_s99p9_d16",
+      "M": 4096,
+      "N": 4096,
+      "K": 4096,
+      "sparsity": 99.9,
+      "d": 16,
+      "roles": [
+        "pass_square",
+        "compare_square"
+      ],
+      "source_hint": "square performance benchmark"
+    },
+    {
+      "name": "bench_sq_m8192_n8192_k8192_s90_d16",
       "M": 8192,
       "N": 8192,
       "K": 8192,
@@ -330,10 +485,10 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
     },
     {
-      "name": "bench_stress_m8192_n8192_k8192_s95_d16",
+      "name": "bench_sq_m8192_n8192_k8192_s95_d16",
       "M": 8192,
       "N": 8192,
       "K": 8192,
@@ -343,10 +498,10 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
     },
     {
-      "name": "bench_stress_m8192_n8192_k8192_s98_d16",
+      "name": "bench_sq_m8192_n8192_k8192_s98_d16",
       "M": 8192,
       "N": 8192,
       "K": 8192,
@@ -356,10 +511,10 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
     },
     {
-      "name": "bench_stress_m8192_n8192_k8192_s99_d16",
+      "name": "bench_sq_m8192_n8192_k8192_s99_d16",
       "M": 8192,
       "N": 8192,
       "K": 8192,
@@ -369,175 +524,209 @@
         "pass_square",
         "compare_square"
       ],
-      "source_hint": "square pass-through test; also performance comparison case"
+      "source_hint": "square performance benchmark"
     },
     {
-      "name": "bench_rect_conv_m512_n3136_k512_s95_d16",
-      "M": 512,
-      "N": 3136,
-      "K": 512,
-      "sparsity": 95,
-      "d": 16,
-      "roles": [
-        "pass_rect_or_special"
-      ],
-      "source_hint": "1x1 convolution lowered to GEMM, 56x56 spatial columns"
-    },
-    {
-      "name": "bench_rect_conv_m512_n3136_k512_s98_d16",
-      "M": 512,
-      "N": 3136,
-      "K": 512,
-      "sparsity": 98,
-      "d": 16,
-      "roles": [
-        "pass_rect_or_special"
-      ],
-      "source_hint": "1x1 convolution lowered to GEMM, 56x56 spatial columns"
-    },
-    {
-      "name": "bench_rect_bert_down_m768_n1024_k3072_s95_d16",
-      "M": 768,
-      "N": 1024,
-      "K": 3072,
-      "sparsity": 95,
-      "d": 16,
-      "roles": [
-        "pass_rect_or_special"
-      ],
-      "source_hint": "BERT-base-like FFN down projection"
-    },
-    {
-      "name": "bench_rect_bert_down_m768_n1024_k3072_s98_d16",
-      "M": 768,
-      "N": 1024,
-      "K": 3072,
-      "sparsity": 98,
-      "d": 16,
-      "roles": [
-        "pass_rect_or_special"
-      ],
-      "source_hint": "BERT-base-like FFN down projection"
-    },
-    {
-      "name": "bench_rect_tfdown_m1024_n2048_k4096_s95_d16",
-      "M": 1024,
-      "N": 2048,
-      "K": 4096,
-      "sparsity": 95,
-      "d": 16,
-      "roles": [
-        "pass_rect_or_special"
-      ],
-      "source_hint": "Transformer FFN down projection"
-    },
-    {
-      "name": "bench_rect_tfdown_m1024_n2048_k4096_s98_d16",
-      "M": 1024,
-      "N": 2048,
-      "K": 4096,
-      "sparsity": 98,
-      "d": 16,
-      "roles": [
-        "pass_rect_or_special"
-      ],
-      "source_hint": "Transformer FFN down projection"
-    },
-    {
-      "name": "bench_rect_rnn_m2048_n128_k8192_s95_d16",
-      "M": 2048,
-      "N": 128,
+      "name": "bench_sq_m8192_n8192_k8192_s99p5_d16",
+      "M": 8192,
+      "N": 8192,
       "K": 8192,
-      "sparsity": 95,
+      "sparsity": 99.5,
       "d": 16,
       "roles": [
-        "pass_rect_or_special"
+        "pass_square",
+        "compare_square"
       ],
-      "source_hint": "RNN/LSTM hidden=2048, input=8192, batch=128"
+      "source_hint": "square performance benchmark"
     },
     {
-      "name": "bench_rect_rnn_m2048_n128_k8192_s98_d16",
-      "M": 2048,
-      "N": 128,
+      "name": "bench_sq_m8192_n8192_k8192_s99p9_d16",
+      "M": 8192,
+      "N": 8192,
       "K": 8192,
-      "sparsity": 98,
+      "sparsity": 99.9,
       "d": 16,
       "roles": [
-        "pass_rect_or_special"
+        "pass_square",
+        "compare_square"
       ],
-      "source_hint": "RNN/LSTM hidden=2048, input=8192, batch=128"
+      "source_hint": "square performance benchmark"
     },
     {
-      "name": "bench_rect_bert_up_m3072_n1024_k768_s95_d16",
-      "M": 3072,
-      "N": 1024,
-      "K": 768,
+      "name": "bench_sq_m16384_n16384_k16384_s90_d16",
+      "M": 16384,
+      "N": 16384,
+      "K": 16384,
+      "sparsity": 90,
+      "d": 16,
+      "roles": [
+        "pass_square",
+        "compare_square"
+      ],
+      "source_hint": "square performance benchmark"
+    },
+    {
+      "name": "bench_sq_m16384_n16384_k16384_s95_d16",
+      "M": 16384,
+      "N": 16384,
+      "K": 16384,
       "sparsity": 95,
       "d": 16,
       "roles": [
-        "pass_rect_or_special"
+        "pass_square",
+        "compare_square"
       ],
-      "source_hint": "BERT-base-like FFN up projection"
+      "source_hint": "square performance benchmark"
     },
     {
-      "name": "bench_rect_bert_up_m3072_n1024_k768_s98_d16",
-      "M": 3072,
-      "N": 1024,
-      "K": 768,
+      "name": "bench_sq_m16384_n16384_k16384_s98_d16",
+      "M": 16384,
+      "N": 16384,
+      "K": 16384,
       "sparsity": 98,
       "d": 16,
       "roles": [
-        "pass_rect_or_special"
+        "pass_square",
+        "compare_square"
       ],
-      "source_hint": "BERT-base-like FFN up projection"
+      "source_hint": "square performance benchmark"
     },
     {
-      "name": "bench_rect_tfup_m4096_n2048_k1024_s95_d16",
-      "M": 4096,
-      "N": 2048,
-      "K": 1024,
-      "sparsity": 95,
+      "name": "bench_sq_m16384_n16384_k16384_s99_d16",
+      "M": 16384,
+      "N": 16384,
+      "K": 16384,
+      "sparsity": 99,
       "d": 16,
       "roles": [
-        "pass_rect_or_special"
+        "pass_square",
+        "compare_square"
       ],
-      "source_hint": "Transformer FFN up projection"
+      "source_hint": "square performance benchmark"
     },
     {
-      "name": "bench_rect_tfup_m4096_n2048_k1024_s98_d16",
-      "M": 4096,
-      "N": 2048,
-      "K": 1024,
-      "sparsity": 98,
+      "name": "bench_sq_m16384_n16384_k16384_s99p5_d16",
+      "M": 16384,
+      "N": 16384,
+      "K": 16384,
+      "sparsity": 99.5,
       "d": 16,
       "roles": [
-        "pass_rect_or_special"
+        "pass_square",
+        "compare_square"
       ],
-      "source_hint": "Transformer FFN up projection"
+      "source_hint": "square performance benchmark"
     },
     {
-      "name": "bench_special_m4448_n3333_k5555_s95_d16",
-      "M": 4448,
-      "N": 3333,
-      "K": 5555,
-      "sparsity": 95,
+      "name": "bench_sq_m16384_n16384_k16384_s99p9_d16",
+      "M": 16384,
+      "N": 16384,
+      "K": 16384,
+      "sparsity": 99.9,
       "d": 16,
       "roles": [
-        "pass_rect_or_special"
+        "pass_square",
+        "compare_square"
       ],
-      "source_hint": "special irregular generality case; M divisible by 16, N/K intentionally irregular"
+      "source_hint": "square performance benchmark"
     },
     {
-      "name": "bench_special_m4448_n3333_k5555_s98_d16",
-      "M": 4448,
-      "N": 3333,
-      "K": 5555,
-      "sparsity": 98,
+      "name": "bench_special_pdb1HYS_m36416_n512_k36417_s99p6724_d16",
+      "matrix_name": "pdb1HYS",
+      "M": 36416,
+      "N": 512,
+      "K": 36417,
+      "sparsity": 99.6724,
       "d": 16,
       "roles": [
-        "pass_rect_or_special"
+        "pass_special",
+        "compare_special"
       ],
-      "source_hint": "special irregular generality case; M divisible by 16, N/K intentionally irregular"
+      "source_hint": "special-scale benchmark derived from pdb1HYS dimensions and sparsity"
+    },
+    {
+      "name": "bench_special_cant_m62448_n512_k62451_s99p8972_d16",
+      "matrix_name": "cant",
+      "M": 62448,
+      "N": 512,
+      "K": 62451,
+      "sparsity": 99.8972,
+      "d": 16,
+      "roles": [
+        "pass_special",
+        "compare_special"
+      ],
+      "source_hint": "special-scale benchmark derived from cant dimensions and sparsity"
+    },
+    {
+      "name": "bench_special_consph_m83328_n512_k83334_s99p9135_d16",
+      "matrix_name": "consph",
+      "M": 83328,
+      "N": 512,
+      "K": 83334,
+      "sparsity": 99.9135,
+      "d": 16,
+      "roles": [
+        "pass_special",
+        "compare_special"
+      ],
+      "source_hint": "special-scale benchmark derived from consph dimensions and sparsity"
+    },
+    {
+      "name": "bench_special_pwtk_m217904_n512_k217918_s99p9757_d16",
+      "matrix_name": "pwtk",
+      "M": 217904,
+      "N": 512,
+      "K": 217918,
+      "sparsity": 99.9757,
+      "d": 16,
+      "roles": [
+        "pass_special",
+        "compare_special"
+      ],
+      "source_hint": "special-scale benchmark derived from pwtk dimensions and sparsity"
+    },
+    {
+      "name": "bench_special_rail4284_m4272_n512_k1096894_s99p7599_d16",
+      "matrix_name": "rail4284",
+      "M": 4272,
+      "N": 512,
+      "K": 1096894,
+      "sparsity": 99.7599,
+      "d": 16,
+      "roles": [
+        "pass_special",
+        "compare_special"
+      ],
+      "source_hint": "special-scale benchmark derived from rail4284 dimensions and sparsity"
+    },
+    {
+      "name": "bench_special_web_Stanford_m281888_n512_k281903_s99p99709_d16",
+      "matrix_name": "web-Stanford",
+      "M": 281888,
+      "N": 512,
+      "K": 281903,
+      "sparsity": 99.99709,
+      "d": 16,
+      "roles": [
+        "pass_special",
+        "compare_special"
+      ],
+      "source_hint": "special-scale benchmark derived from web-Stanford dimensions and sparsity"
+    },
+    {
+      "name": "bench_special_web_Google_m916416_n512_k916428_s99p999392_d16",
+      "matrix_name": "web-Google",
+      "M": 916416,
+      "N": 512,
+      "K": 916428,
+      "sparsity": 99.999392,
+      "d": 16,
+      "roles": [
+        "pass_special",
+        "compare_special"
+      ],
+      "source_hint": "special-scale benchmark derived from web-Google dimensions and sparsity"
     }
   ]
 }

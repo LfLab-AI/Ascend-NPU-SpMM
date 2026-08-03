@@ -1,24 +1,8 @@
-// ----------------------------------------------------------------------------------------------------------
-// Copyright (c) 2026 Huawei Technologies Co., Ltd.
-// This program is free software, you can redistribute it and/or modify it under the terms and conditions of
-// CANN Open Software License Agreement Version 2.0 (the "License").
-// Please refer to the License for details. You may not use this file except in compliance with the License.
-// THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
-// INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
-// See LICENSE in the root of the software repository for the full text of the License.
-// ----------------------------------------------------------------------------------------------------------
-
 #include <new>
 
 #include "cann_ops_sparse.h"
 
-// Standalone compatibility implementation.
-//
-// The complete ops-sparse repository provides these functions from
-// sparse/common/aclsparse_auxiliary.cpp. The standalone spmm_1d delivery does
-// not contain that common source tree, so it needs a minimal implementation
-// for local compilation and testing. CMake excludes this file automatically
-// when the repository's formal common implementation is present.
+// Minimal handle implementation used by the standalone AscSpMM package.
 struct aclsparseContext {
     aclrtStream stream = nullptr;
 };
